@@ -1,0 +1,50 @@
+<mujoco model="SO-101 pick-and-place">
+  <include file="so101.xml"/>
+  <statistic center="0.15 0 0.09" extent="0.40"/>
+  <visual>
+    <global offwidth="640" offheight="480" azimuth="145" elevation="-25"/>
+    <headlight ambient="0.45 0.45 0.45" diffuse="0.65 0.65 0.65"/>
+  </visual>
+  <asset>
+    <texture name="table" type="2d" builtin="checker" width="256" height="256"
+      rgb1="0.22 0.25 0.30" rgb2="0.26 0.29 0.34"/>
+    <material name="table" texture="table" texrepeat="5 5" reflectance="0"/>
+  </asset>
+  <default>
+    <default class="bowl_wall">
+      <geom type="box" size="0.004 0.010 0.015" rgba="0.24 0.52 0.76 1"/>
+    </default>
+  </default>
+  <worldbody>
+    <light pos="0.15 -0.3 0.7" dir="0 0.3 -0.7" directional="true"/>
+    <geom name="table" type="box" pos="0.13 0 -0.019" size="0.29 0.25 0.019"
+      material="table" friction="0.9 0.01 0.001"/>
+    <body name="cube" pos="0.21 -0.04 0.013">
+      <freejoint name="cube_free"/>
+      <geom name="cube" type="box" size="0.013 0.013 0.013" mass="0.025"
+        rgba="0.94 0.34 0.18 1" friction="1 0.005 0.0005"/>
+    </body>
+    <body name="bowl" pos="0.19 0.085 0">
+      <geom name="bowl_floor" type="cylinder" pos="0 0 0.004" size="0.048 0.004"
+        rgba="0.24 0.52 0.76 1"/>
+      <geom class="bowl_wall" pos="0.04800 0.00000 0.019" euler="0 0 0.000000"/>
+      <geom class="bowl_wall" pos="0.04435 0.01837 0.019" euler="0 0 0.392699"/>
+      <geom class="bowl_wall" pos="0.03394 0.03394 0.019" euler="0 0 0.785398"/>
+      <geom class="bowl_wall" pos="0.01837 0.04435 0.019" euler="0 0 1.178097"/>
+      <geom class="bowl_wall" pos="0.00000 0.04800 0.019" euler="0 0 1.570796"/>
+      <geom class="bowl_wall" pos="-0.01837 0.04435 0.019" euler="0 0 1.963495"/>
+      <geom class="bowl_wall" pos="-0.03394 0.03394 0.019" euler="0 0 2.356194"/>
+      <geom class="bowl_wall" pos="-0.04435 0.01837 0.019" euler="0 0 2.748894"/>
+      <geom class="bowl_wall" pos="-0.04800 0.00000 0.019" euler="0 0 3.141593"/>
+      <geom class="bowl_wall" pos="-0.04435 -0.01837 0.019" euler="0 0 3.534292"/>
+      <geom class="bowl_wall" pos="-0.03394 -0.03394 0.019" euler="0 0 3.926991"/>
+      <geom class="bowl_wall" pos="-0.01837 -0.04435 0.019" euler="0 0 4.319690"/>
+      <geom class="bowl_wall" pos="0.00000 -0.04800 0.019" euler="0 0 4.712389"/>
+      <geom class="bowl_wall" pos="0.01837 -0.04435 0.019" euler="0 0 5.105088"/>
+      <geom class="bowl_wall" pos="0.03394 -0.03394 0.019" euler="0 0 5.497787"/>
+      <geom class="bowl_wall" pos="0.04435 -0.01837 0.019" euler="0 0 5.890486"/>
+    </body>
+    <body name="camera_target" pos="0.15 0 0.075"/>
+    <camera name="evaluation" pos="0.53 -0.43 0.34" mode="targetbody" target="camera_target" fovy="38"/>
+  </worldbody>
+</mujoco>
