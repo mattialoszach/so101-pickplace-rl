@@ -1,2 +1,79 @@
-# so101-pickplace-rl
-SO-101 robot arm pick-and-place in MuJoCo using SAC/PPO with focus on reward shaping and curriculum learning
+# SO-101 Pick-and-Place RL
+
+Train a simulated SO-101 arm to grasp a cube, lift it, and release it into a bowl. SAC is the default algorithm. PPO is available with `--algorithm ppo`. The policy observes joint and object state and controls Cartesian gripper motion.
+
+## Train headlessly
+
+```bash
+uv sync
+uv run python scripts/train.py --run-dir runs/sac_trial
+```
+
+The training environment never creates a renderer. Every 10,000 training transitions, the script saves a checkpoint and runs five deterministic episodes in a separate evaluation environment. It saves and evaluates the final policy after the last optimizer update, including when training ends between scheduled evaluations.
+
+```text
+runs/sac_trial/
+  checkpoints/policy_10000.zip
+  checkpoints/policy_20000.zip
+  checkpoints/policy_200000.zip
+  tensorboard/
+  config.yaml
+```
+
+`--total-steps`, `--eval-every`, and `--eval-episodes` override the YAML configuration. Runs use one simulation environment for training and default to CPU for MuJoCo and PyTorch. To try PyTorch on Apple Silicon's GPU, pass `--device mps`.
+
+```bash
+uv run tensorboard --logdir runs/sac_trial/tensorboard
+```
+
+TensorBoard shows episode returns, evaluation success, episode length, steps to success, reward components, and algorithm losses. Reward totals are raw environment returns.
+
+## Record and compare policies
+
+Enable MP4 recording when you want a visual record of the run. Rendering and encoding add time to evaluation, so recording defaults to off.
+
+```bash
+uv run --extra video python scripts/train.py --record-video --run-dir runs/sac_video
+```
+
+Each evaluation records its first episode at 25 fps using the same camera and reset seed. The other evaluation episodes run without rendering. Videos land in `runs/sac_video/videos/` as `evaluation_10000.mp4`, `evaluation_20000.mp4`, and so on. Compare the first, a middle, and the final numbered file to see how reaching, grasping, and release develop.
+
+You can export the same comparison later from a headless run. For example, this renders one episode each from the early, midpoint, and final checkpoints of the default 200,000-step run.
+
+```bash
+for step in 10000 100000 200000; do
+  uv run --extra video python scripts/evaluate.py \
+    --checkpoint "runs/sac_trial/checkpoints/policy_${step}.zip" \
+    --episodes 1 --record-video "runs/sac_trial/videos/evaluation_${step}.mp4"
+done
+```
+
+On macOS, the recorder uses MuJoCo's offscreen renderer. On a Linux machine without a display, an EGL or OSMesa backend can be selected with `MUJOCO_GL=egl` or `MUJOCO_GL=osmesa` when the corresponding drivers are available. [MuJoCo rendering documentation](https://mujoco.readthedocs.io/en/stable/programming/index.html#using-opengl)
+
+## Watch a checkpoint interactively
+
+On macOS, use `mjpython` to run the MuJoCo viewer. On other platforms, use `python` in the same command. [MuJoCo viewer documentation](https://mujoco.readthedocs.io/en/stable/python.html#passive-viewer)
+
+```bash
+uv run mjpython scripts/visualize.py --checkpoint runs/sac_trial/checkpoints/policy_10000.zip
+```
+
+The viewer repeats episodes until you close it. Orbit, pan, and zoom with the mouse, or pass `--speed 0.5` for slower playback. Both the viewer and evaluator load the environment configuration and seed from the checkpoint's run directory. Pass `--seed` to change the starting seed.
+
+For aggregate results, run the evaluator without recording. It uses 100 deterministic episodes by default and reports placement, grasp, and lift rates and mean steps among successful placements. Pass `--stochastic` to sample actions. The default scene has fixed starting positions. Set `env.randomization` in the training config to sample small position offsets and evaluate across different starts.
+
+```bash
+uv run python scripts/evaluate.py --checkpoint runs/sac_trial/checkpoints/policy_200000.zip
+```
+
+## Environment and reward
+
+`SO101PickPlace-v0` uses actions `[dx, dy, dz, gripper]` in `[-1, 1]`. A damped least-squares controller keeps the gripper pointing down. Episodes end when the released cube rests inside the bowl for five consecutive control steps or reach the 200-step time limit.
+
+The shaped reward adds `gamma * potential(next_state) - potential(state)`, where the bounded potential uses reach distance before the first lift and cube-to-bowl distance after it. This rewards progress through a difference in potential instead of repeatedly paying for proximity. Successful terminal states use zero potential. Time-limit truncations retain the next-state potential for bootstrapping. Configurable grasp and lift bonuses pay once per episode and intentionally change the objective. A settled placement pays +100 by default.
+
+The robot meshes and dynamics come from The Robot Studio SO101 model in MuJoCo Menagerie, distributed under Apache 2.0. [Pinned model source](https://github.com/google-deepmind/mujoco_menagerie/tree/3abca2e302625cec9429c49806121ea2855cef81/robotstudio_so101) · [License](so101_rl/assets/so101/LICENSE)
+
+```bash
+uv run pytest
+```

@@ -1,0 +1,85 @@
+import argparse
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+from stable_baselines3.common.monitor import Monitor
+import torch
+import yaml
+
+from so101_rl.checkpoints import ALGORITHMS, make_env, positive_int
+from so101_rl.training import PeriodicEvaluation
+from so101_rl.video import ffmpeg_executable
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Train SO-101 pick-and-place with separate policy evaluation.")
+    parser.add_argument("--algorithm", choices=ALGORITHMS, default="sac")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--run-dir", type=Path)
+    parser.add_argument("--total-steps", type=positive_int)
+    parser.add_argument("--eval-every", type=positive_int, help="Evaluate every N training steps (default 10000)")
+    parser.add_argument("--eval-episodes", type=positive_int, help="Number of episodes per periodic evaluation")
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--device", default="cpu", help="PyTorch device for training (default cpu)")
+    parser.add_argument("--record-video", action="store_true", help="Record one episode per evaluation")
+    args = parser.parse_args()
+    if args.record_video:
+        try:
+            ffmpeg_executable()
+        except RuntimeError as error:
+            parser.error(str(error))
+
+    config_path = args.config or Path(__file__).resolve().parents[1] / "configs" / f"{args.algorithm}.yaml"
+    config = yaml.safe_load(config_path.read_text())
+    for key in ("total_steps", "eval_every", "eval_episodes", "seed"):
+        override = getattr(args, key)
+        if override is not None:
+            config[key] = override
+    config.update(algorithm=args.algorithm, device=args.device, record_video=args.record_video)
+    total_steps = positive_int(config["total_steps"])
+    eval_every = positive_int(config["eval_every"])
+    eval_episodes = positive_int(config["eval_episodes"])
+    model_kwargs = config["model"]
+    # PPO finishes its last rollout before updating the policy and ending training.
+    final_step = total_steps
+    if args.algorithm == "ppo":
+        rollout_size = model_kwargs.get("n_steps", 2048)
+        final_step = ((total_steps + rollout_size - 1) // rollout_size) * rollout_size
+    torch.set_num_threads(config.get("torch_threads", 1))
+    config.setdefault("eval_seed", 1042)
+
+    run_dir = args.run_dir or Path("runs") / f"{args.algorithm}_{datetime.now():%Y%m%d_%H%M%S_%f}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if any(run_dir.iterdir()):
+        parser.error(f"Run directory must be empty to avoid overwriting artifacts: {run_dir}")
+    (run_dir / "checkpoints").mkdir()
+    (run_dir / "config.yaml").write_text(yaml.safe_dump(config))
+    print(f"Training headlessly. Run directory {run_dir}", flush=True)
+
+    with (
+        closing(Monitor(make_env(config), filename=str(run_dir / "training"))) as train_env,
+        closing(make_env(config, "rgb_array" if args.record_video else None)) as eval_env,
+    ):
+        model = ALGORITHMS[args.algorithm](
+            "MlpPolicy",
+            train_env,
+            seed=config["seed"],
+            device=args.device,
+            tensorboard_log=str(run_dir / "tensorboard"),
+            **model_kwargs,
+        )
+        callback = PeriodicEvaluation(
+            eval_env,
+            run_dir,
+            every=eval_every,
+            episodes=eval_episodes,
+            seed=config["eval_seed"],
+            final_step=final_step,
+            record_video=args.record_video,
+        )
+        model.learn(total_timesteps=total_steps, callback=callback)
+
+
+if __name__ == "__main__":
+    main()
