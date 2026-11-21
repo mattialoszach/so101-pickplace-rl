@@ -2,7 +2,10 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
+from stable_baselines3 import SAC
 
+from so101_rl.checkpoints import load_checkpoint, make_env
 from so101_rl.env import PickPlaceEnv
 from so101_rl.rollouts import evaluate
 from so101_rl.training import PeriodicEvaluation
@@ -12,6 +15,22 @@ class OpenGripperPolicy:
     def predict(self, observation, deterministic):
         assert deterministic
         return np.array([0, 0, 0, 1]), None
+
+
+@pytest.mark.parametrize("mode", ["relative", "legacy"])
+def test_checkpoint_restores_observation_mode_without_run_config(tmp_path, mode):
+    with PickPlaceEnv(observation_mode=mode, max_episode_steps=1) as env:
+        checkpoint = tmp_path / "checkpoints" / "policy.zip"
+        checkpoint.parent.mkdir()
+        SAC("MlpPolicy", env, device="cpu", policy_kwargs={"net_arch": [8]}).save(checkpoint)
+
+    model, config = load_checkpoint(checkpoint, algorithm="sac")
+    with make_env(config) as restored:
+        observation, _ = restored.reset()
+        assert restored.observation_mode == mode
+        assert restored.observation_space == model.observation_space
+        action, _ = model.predict(observation, deterministic=True)
+        assert restored.action_space.contains(action)
 
 
 def test_evaluation_records_only_one_episode(monkeypatch, tmp_path):

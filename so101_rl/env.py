@@ -6,7 +6,11 @@ import mujoco
 import numpy as np
 
 from .controller import CartesianController
+from .observations import relative_observation
 from .rewards import RewardConfig
+
+
+OBSERVATION_SHAPES = {"relative": (12,), "legacy": (42,)}
 
 
 class PickPlaceEnv(gym.Env):
@@ -23,18 +27,24 @@ class PickPlaceEnv(gym.Env):
         render_mode: str | None = None,
         max_episode_steps: int = 200,
         randomization: float = 0.0,
+        observation_mode: str = "relative",
         reward: RewardConfig | None = None,
     ):
         if render_mode not in (None, "rgb_array"):
             raise ValueError(f"Unsupported render mode {render_mode!r}")
         if max_episode_steps < 1 or not 0 <= randomization <= 0.015:
             raise ValueError("Use at least one episode step and randomization between 0 and 0.015 m")
+        if observation_mode not in OBSERVATION_SHAPES:
+            raise ValueError(f"Unknown observation mode {observation_mode!r}")
         self.render_mode = render_mode
         self.max_episode_steps = max_episode_steps
         self.randomization = randomization
+        self.observation_mode = observation_mode
         self.reward = reward if reward is not None else RewardConfig()
         self.action_space = gym.spaces.Box(-1, 1, shape=(4,), dtype=np.float32)
-        self.observation_space = gym.spaces.Box(-np.inf, np.inf, shape=(42,), dtype=np.float32)
+        self.observation_space = gym.spaces.Box(
+            -np.inf, np.inf, shape=OBSERVATION_SHAPES[observation_mode], dtype=np.float32,
+        )
 
         path = Path(__file__).resolve().parent / "assets" / "so101" / "pick_place.xml"
         spec = mujoco.MjSpec.from_file(str(path))
@@ -85,6 +95,8 @@ class PickPlaceEnv(gym.Env):
 
     def _observation(self) -> np.ndarray:
         pinch, cube, target = self._positions()
+        if self.observation_mode == "relative":
+            return relative_observation(self.data.qpos[:6], pinch, cube, target)
         cube_quat = self.data.qpos[9:13]
         return np.concatenate((
             self.data.qpos[:6], self.data.qvel[:6], pinch, cube, cube_quat,

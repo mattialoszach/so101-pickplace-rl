@@ -5,7 +5,7 @@ from stable_baselines3 import PPO, SAC
 import torch
 import yaml
 
-from .env import PickPlaceEnv
+from .env import OBSERVATION_SHAPES, PickPlaceEnv
 from .rewards import RewardConfig
 
 
@@ -39,4 +39,11 @@ def load_checkpoint(path: Path, algorithm: str | None):
         config = {}
     torch.set_num_threads(config.get("torch_threads", 1))
     model = ALGORITHMS[algorithm or config.get("algorithm", "sac")].load(path, device="cpu")
+    shape = model.observation_space.shape
+    for mode, expected in OBSERVATION_SHAPES.items():
+        if shape == expected:
+            config.setdefault("env", {})["observation_mode"] = mode
+            break
+    else:
+        raise ValueError(f"Unsupported checkpoint observation shape {shape}")
     return model, config

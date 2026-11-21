@@ -7,6 +7,7 @@ torch_threads: 1
 env:
   max_episode_steps: 200
   randomization: 0.0
+  observation_mode: relative
 model:
   gamma: 0.99
   learning_rate: 0.0003

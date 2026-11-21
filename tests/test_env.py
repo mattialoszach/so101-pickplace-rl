@@ -9,7 +9,11 @@ def test_scripted_pick_and_place(seed, randomization):
     env = PickPlaceEnv(randomization=randomization)
     observation, _ = env.reset(seed=seed)
     assert env.observation_space.contains(observation)
-    _, cube, bowl = env._positions()
+    pinch, cube, bowl = env._positions()
+    assert observation.shape == (12,)
+    np.testing.assert_allclose(observation[:6], env.home)
+    np.testing.assert_allclose(observation[6:9], cube - pinch)
+    np.testing.assert_allclose(observation[9:], bowl - cube)
     x, y = cube[:2]
     bx, by = bowl[:2]
     waypoints = [

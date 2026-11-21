@@ -1,6 +1,6 @@
 # SO-101 Pick-and-Place RL
 
-Train a simulated SO-101 arm to grasp a cube, lift it, and release it into a bowl. SAC is the default algorithm. PPO is available with `--algorithm ppo`. The policy observes joint and object state and controls Cartesian gripper motion.
+Train a simulated SO-101 arm to grasp a cube, lift it, and release it into a bowl. SAC is the default algorithm. PPO is available with `--algorithm ppo`. The policy uses six joint positions and two relative XYZ vectors to control Cartesian gripper motion.
 
 ## Train headlessly
 
@@ -69,6 +69,8 @@ uv run python scripts/evaluate.py --checkpoint runs/sac_trial/checkpoints/policy
 ## Environment and reward
 
 `SO101PickPlace-v0` uses actions `[dx, dy, dz, gripper]` in `[-1, 1]`. A damped least-squares controller keeps the gripper pointing down. Episodes end when the released cube rests inside the bowl for five consecutive control steps or reach the 200-step time limit.
+
+The default 12-value observation packs shoulder pan, shoulder lift, elbow flex, wrist flex, wrist roll, and jaw position in radians, followed by `cube - pinch` and `bowl_target - cube` in world-frame metres. On hardware these inputs can come from calibrated encoders, forward kinematics, and a camera pose estimate. MuJoCo supplies the positions during headless training and uses its contact and motion state to score grasp, lift, and placement. Existing 42-input checkpoints automatically use their original observation format in the evaluator and viewer.
 
 The shaped reward adds `gamma * potential(next_state) - potential(state)`, where the bounded potential uses reach distance before the first lift and cube-to-bowl distance after it. This rewards progress through a difference in potential instead of repeatedly paying for proximity. Successful terminal states use zero potential. Time-limit truncations retain the next-state potential for bootstrapping. Configurable grasp and lift bonuses pay once per episode and intentionally change the objective. A settled placement pays +100 by default.
 
