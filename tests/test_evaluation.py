@@ -17,7 +17,7 @@ class OpenGripperPolicy:
         return np.array([0, 0, 0, 1]), None
 
 
-@pytest.mark.parametrize("mode", ["relative", "legacy"])
+@pytest.mark.parametrize("mode", ["relative", "legacy", "clutter"])
 def test_checkpoint_restores_observation_mode_without_run_config(tmp_path, mode):
     with PickPlaceEnv(observation_mode=mode, max_episode_steps=1) as env:
         checkpoint = tmp_path / "checkpoints" / "policy.zip"
@@ -59,7 +59,7 @@ def test_evaluation_records_only_one_episode(monkeypatch, tmp_path):
     env.close()
 
 
-def test_evaluation_uses_training_steps_and_runs_final_boundary_once(monkeypatch, tmp_path):
+def test_evaluation_waits_for_rollout_updates_and_runs_final_boundary_once(monkeypatch, tmp_path):
     env = PickPlaceEnv()
     callback = PeriodicEvaluation(
         env, tmp_path, every=10000, episodes=1, seed=42, final_step=20000, record_video=False
@@ -69,14 +69,37 @@ def test_evaluation_uses_training_steps_and_runs_final_boundary_once(monkeypatch
     evaluated = []
     monkeypatch.setattr(callback, "_evaluate", lambda: evaluated.append(callback.model.num_timesteps))
 
-    for step in (9999, 10000, 10001, 19999, 20000):
-        callback.model.num_timesteps = step
-        callback.on_step()
+    for step in (9999, 10000, 10240, 19999, 20000):
+        callback.model.num_timesteps = callback.num_timesteps = step
+        if step == 10000:
+            callback._on_step()
+        else:
+            callback.on_rollout_start()
 
-    assert evaluated == [10000]
+    assert evaluated == [10240]
     callback.on_training_end()
-    assert evaluated == [10000, 20000]
+    assert evaluated == [10240, 20000]
     env.close()
+
+
+def test_clutter_checkpoint_selection_prioritizes_contact_free_placement(monkeypatch, tmp_path):
+    results = [(0.8, 0.6, 55), (1.0, 0.4, 30), (0.8, 0.6, 50)]
+    scores = iter({
+        "success_rate": success, "clean_success_rate": clean,
+        "obstacle_contact_rate": 1 - clean, "mean_steps_to_clean_success": speed,
+    } for success, clean, speed in results)
+    monkeypatch.setattr("so101_rl.training.evaluate", lambda *args, **kwargs: next(scores))
+    (tmp_path / "checkpoints").mkdir()
+    with PickPlaceEnv(observation_mode="clutter") as env:
+        callback = PeriodicEvaluation(env, tmp_path, every=1, episodes=2, seed=42, final_step=2, record_video=False)
+        model = SimpleNamespace(logger=SimpleNamespace(record=lambda *args: None, dump=lambda _: None))
+        model.save = lambda path: path.write_text(str(model.num_timesteps))
+        callback.model = model
+        best = tmp_path / "checkpoints" / "best_policy.zip"
+        for step, expected in enumerate(("0", "0", "2")):
+            model.num_timesteps = step
+            callback._evaluate()
+            assert best.read_text() == expected
 
 
 def test_initial_checkpoint_survives_later_regression(monkeypatch, tmp_path):
