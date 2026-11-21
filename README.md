@@ -79,6 +79,14 @@ uv run mjpython scripts/visualize.py --checkpoint runs/sac_trial/checkpoints/pol
 
 The viewer repeats episodes until you close it. Orbit, pan, and zoom with the mouse, or pass `--speed 0.5` for slower playback. Both the viewer and evaluator load the environment configuration and seed from the checkpoint's run directory. Pass `--seed` to change the starting seed.
 
+Use `--next-on-enter` to hold each episode's final frame. Press Enter in the viewer to reset the scene with the next seed. The demonstration-assisted run samples fresh cube and bowl positions on every reset.
+
+```bash
+uv run mjpython scripts/visualize.py \
+  --checkpoint runs/sac_demonstrations/checkpoints/best_policy.zip \
+  --next-on-enter --seed 81000 --speed 0.5
+```
+
 For aggregate results, run the evaluator without recording. It uses 100 deterministic episodes by default and reports placement, grasp, and lift rates and mean steps among successful placements. Pass `--stochastic` to sample actions. The default scene has fixed starting positions. Set `env.randomization` in the training config to sample small position offsets and evaluate across different starts.
 
 ```bash
