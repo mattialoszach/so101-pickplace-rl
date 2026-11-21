@@ -90,6 +90,4 @@ The results above are from MuJoCo. The hardware adapter builds the 12-value obse
 uv run pytest
 ```
 
-See the [contribution notes](CONTRIBUTING.md) for how to handle local run outputs and changes to the repo.
-
 The robot model and meshes come from the Robot Studio SO-101 entry in MuJoCo Menagerie. [Pinned model source](https://github.com/google-deepmind/mujoco_menagerie/tree/3abca2e302625cec9429c49806121ea2855cef81/robotstudio_so101) · [Apache 2.0 model license](so101_rl/assets/so101/LICENSE)
