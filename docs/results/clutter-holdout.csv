@@ -1,0 +1,9 @@
+randomization_mm,controller,first_seed,episodes,grasps,lifts,placements,contact_free_placements,post_contacts,mean_steps_to_contact_free_placement
+60.0,Scripted (original),150000,1000,885,879,757,354,629,47.12
+60.0,Scripted (post-aware),150000,1000,911,905,750,372,582,48.4
+60.0,ppo_clutter_clean | Imitation,150000,1000,952,951,764,450,482,49.31
+60.0,ppo_clutter_clean | Imitation + PPO,150000,1000,994,993,962,787,199,47.04
+60.0,sac_clutter_clean | Imitation,150000,1000,931,925,729,402,502,48.27
+60.0,sac_clutter_clean | Imitation + SAC,150000,1000,962,945,795,421,518,47.51
+60.0,ppo_clutter_seed173 | Imitation,150000,1000,963,961,798,384,532,49.82
+60.0,ppo_clutter_seed173 | Imitation + PPO,150000,1000,977,976,943,668,298,47.36
