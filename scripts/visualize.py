@@ -28,7 +28,7 @@ def main():
         if key in (glfw.KEY_ENTER, glfw.KEY_KP_ENTER):
             advance.set()
 
-    with closing(make_env(config)) as env:
+    with closing(make_env(config, randomization=args.randomization)) as env:
         env.reset(seed=seed)
         try:
             viewer = mujoco.viewer.launch_passive(

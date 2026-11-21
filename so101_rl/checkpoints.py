@@ -5,7 +5,7 @@ from stable_baselines3 import PPO, SAC
 import torch
 import yaml
 
-from .env import OBSERVATION_SHAPES, PickPlaceEnv
+from .env import MAX_RANDOMIZATION, OBSERVATION_SHAPES, PickPlaceEnv
 from .rewards import RewardConfig
 
 
@@ -19,8 +19,19 @@ def positive_int(value: str) -> int:
     return number
 
 
-def make_env(config: dict, render_mode: str | None = None) -> PickPlaceEnv:
-    settings = config.get("env", {})
+def randomization_range(value: str) -> float:
+    distance = float(value)
+    if not 0 <= distance <= MAX_RANDOMIZATION:
+        raise argparse.ArgumentTypeError(f"must be between 0 and {MAX_RANDOMIZATION:g} m")
+    return distance
+
+
+def make_env(
+    config: dict, render_mode: str | None = None, *, randomization: float | None = None
+) -> PickPlaceEnv:
+    settings = dict(config.get("env", {}))
+    if randomization is not None:
+        settings["randomization"] = randomization
     reward = RewardConfig(gamma=config.get("model", {}).get("gamma", 0.99), **config.get("reward", {}))
     return PickPlaceEnv(render_mode=render_mode, reward=reward, **settings)
 
@@ -29,6 +40,7 @@ def add_checkpoint_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--algorithm", choices=ALGORITHMS, help="Algorithm for checkpoints moved outside their run")
     parser.add_argument("--seed", type=int, help="First evaluation seed (defaults to the run's evaluation seed)")
+    parser.add_argument("--randomization", type=randomization_range, help="Override cube and bowl XY offsets in metres")
 
 
 def load_checkpoint(path: Path, algorithm: str | None):

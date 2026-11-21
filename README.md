@@ -40,6 +40,31 @@ uv run python scripts/evaluate.py \
 
 The first SAC experiment trained from scratch for 200,000 steps on a fixed scene. It learned some grasps and lifts, and recorded zero placements in 1,000 training episodes. The [SAC baseline](configs/sac.yaml) and [PPO configuration](configs/ppo.yaml) are available as separate experiments. To run PPO, pass `--algorithm ppo`.
 
+### Wider starting positions
+
+The policies below were tested on 300 matched resets per range, starting at seed 98000. Offsets are drawn for both objects and both horizontal axes. Both centers must lie at least 5 mm inside the controller workspace and at least 72 mm apart. The sampler redraws positions when either condition fails.
+
+| Training range and controller | ±15 mm | ±30 mm | ±45 mm | ±60 mm |
+| --- | ---: | ---: | ---: | ---: |
+| Scripted controller | 297 | 298 | 300 | 294 |
+| ±15 mm, imitation | 297 | 289 | 240 | 180 |
+| ±15 mm, imitation + SAC | 296 | 292 | 228 | 175 |
+| ±45 mm, imitation | 296 | 296 | 297 | 283 |
+| ±45 mm, imitation + SAC | 297 | 298 | 294 | 279 |
+
+The wider demonstrations accounted for most of the gain. Validation selected the 15,000-step SAC checkpoint, which completed fewer placements than imitation at ±45 and ±60 mm in the sweep above. On another 1,000 matched starts at ±45 mm (seeds 105000–105999), SAC placed 994 cubes and imitation placed 979. In a second training run with the same initialization and a smaller imitation penalty, validation selected step zero.
+
+```bash
+uv run python scripts/train.py \
+  --config configs/sac_wide.yaml --run-dir runs/sac_wide_strong
+uv run python scripts/benchmark.py \
+  --run-dir runs/sac_demonstrations --output runs/workspace_benchmark/narrow.csv
+uv run python scripts/benchmark.py \
+  --run-dir runs/sac_wide_strong --output runs/workspace_benchmark/wide.csv
+```
+
+The benchmark writes grasp, lift, and placement counts to a new CSV. Set `--randomization` to a list of offset ranges in metres and use a new output path for each benchmark.
+
 ## How training works
 
 The [scripted controller](so101_rl/demonstrations.py) moves through approach, grasp, lift, carry, and release phases. It uses exact simulator positions, jaw contacts, and cube velocity to decide when to advance.
@@ -70,6 +95,8 @@ uv run mjpython scripts/visualize.py \
   --checkpoint runs/sac_demonstrations/checkpoints/best_policy.zip \
   --next-on-enter --seed 81000 --speed 0.5
 ```
+
+Pass `--randomization 0.06` to try the widest benchmark range in the viewer or evaluator.
 
 To save a video from a checkpoint, run one evaluation with the optional video dependencies. Recordings play at the simulator's control rate of 25 frames per second.
 

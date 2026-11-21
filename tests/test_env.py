@@ -70,3 +70,24 @@ def test_time_limit_does_not_count_as_success():
     assert env.render() is None
     assert env.renderer is None
     env.close()
+
+
+@pytest.mark.parametrize("randomization", [0.015, 0.06])
+def test_randomized_resets_are_valid_and_reproducible(randomization):
+    with PickPlaceEnv(randomization=randomization) as env:
+        nominal = np.stack((env.model.qpos0[6:8], env.bowl_position[:2]))
+        seed = 92003
+        first, _ = env.reset(seed=seed)
+        for test_seed in range(92000, 92020):
+            env.reset(seed=test_seed)
+            _, cube, bowl = env._positions()
+            xy = np.stack((cube[:2], bowl[:2]))
+            assert np.all(np.abs(xy - nominal) <= randomization)
+            assert np.all(xy >= env.controller.workspace_low[:2] + env.workspace_margin)
+            assert np.all(xy <= env.controller.workspace_high[:2] - env.workspace_margin)
+            assert np.linalg.norm(xy[0] - xy[1]) >= env.start_clearance
+            if randomization == 0.015:
+                offsets = np.random.default_rng(test_seed).uniform(-0.015, 0.015, (2, 2))
+                np.testing.assert_array_equal(xy, nominal + offsets)
+        repeated, _ = env.reset(seed=seed)
+        np.testing.assert_array_equal(repeated, first)

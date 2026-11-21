@@ -10,6 +10,7 @@ from .rewards import RewardConfig
 
 
 OBSERVATION_SHAPES = {"relative": (12,), "legacy": (42,)}
+MAX_RANDOMIZATION = 0.06
 
 
 class PickPlaceEnv(gym.Env):
@@ -19,6 +20,9 @@ class PickPlaceEnv(gym.Env):
     home = np.array([0, -0.6, 0.85, 1.32, 0.0487, CartesianController.gripper_open])
     stable_steps = 5
     grasp_steps = 2
+    # The bowl rim and cube footprint fit inside this combined radius.
+    start_clearance = 0.072
+    workspace_margin = 0.005
 
     def __init__(
         self,
@@ -31,8 +35,10 @@ class PickPlaceEnv(gym.Env):
     ):
         if render_mode not in (None, "rgb_array"):
             raise ValueError(f"Unsupported render mode {render_mode!r}")
-        if max_episode_steps < 1 or not 0 <= randomization <= 0.015:
-            raise ValueError("Use at least one episode step and randomization between 0 and 0.015 m")
+        if max_episode_steps < 1:
+            raise ValueError("Use at least one episode step")
+        if not 0 <= randomization <= MAX_RANDOMIZATION:
+            raise ValueError(f"Randomization must be between 0 and {MAX_RANDOMIZATION:g} m")
         if observation_mode not in OBSERVATION_SHAPES:
             raise ValueError(f"Unknown observation mode {observation_mode!r}")
         self.render_mode = render_mode
@@ -71,9 +77,7 @@ class PickPlaceEnv(gym.Env):
         mujoco.mj_resetData(self.model, self.data)
         self.model.body_pos[self.bowl] = self.bowl_position
         if self.randomization:
-            jitter = self.np_random.uniform(-self.randomization, self.randomization, (2, 2))
-            self.data.qpos[6:8] += jitter[0]
-            self.model.body_pos[self.bowl, :2] += jitter[1]
+            self.data.qpos[6:8], self.model.body_pos[self.bowl, :2] = self._randomized_xy()
         self.data.qpos[:6] = self.home
         self.data.ctrl[:] = self.home
         mujoco.mj_forward(self.model, self.data)
@@ -81,6 +85,17 @@ class PickPlaceEnv(gym.Env):
         self.grasped = self.lifted = False
         self.episode_components: dict[str, float] = {}
         return self._observation(), {}
+
+    def _randomized_xy(self) -> np.ndarray:
+        nominal = np.stack((self.data.qpos[6:8], self.bowl_position[:2]))
+        low = self.controller.workspace_low[:2] + self.workspace_margin
+        high = self.controller.workspace_high[:2] - self.workspace_margin
+        while True:
+            xy = nominal + self.np_random.uniform(-self.randomization, self.randomization, nominal.shape)
+            if np.any(xy < low) or np.any(xy > high):
+                continue
+            if np.linalg.norm(xy[0] - xy[1]) >= self.start_clearance:
+                return xy
 
     def _positions(self):
         pinch = self.data.site("pinch").xpos
