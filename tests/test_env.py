@@ -1,8 +1,10 @@
+import mujoco
 import numpy as np
 import pytest
 
 from so101_rl.demonstrations import PickPlaceTeacher
 from so101_rl.env import PickPlaceEnv
+from so101_rl.rewards import RewardConfig
 
 
 @pytest.mark.parametrize(("seed", "randomization"), [(0, 0.0), (1, 0.01)])
@@ -91,3 +93,36 @@ def test_randomized_resets_are_valid_and_reproducible(randomization):
                 np.testing.assert_array_equal(xy, nominal + offsets)
         repeated, _ = env.reset(seed=seed)
         np.testing.assert_array_equal(repeated, first)
+
+
+@pytest.mark.parametrize("randomization", [0.0, 0.06])
+def test_clutter_reset_randomizes_observed_scene_reproducibly(randomization):
+    with PickPlaceEnv(observation_mode="clutter", randomization=randomization) as env:
+        first, _ = env.reset(seed=123)
+        pinch, cube, bowl = env._positions()
+        assert env.observation_space.contains(first)
+        assert np.linalg.norm(cube[:2] - bowl[:2]) >= 0.148
+        assert 0.049 <= env.obstacle_top[2] <= 0.065
+        np.testing.assert_allclose(first[28:31], env.obstacle_top - pinch, atol=1e-8)
+        assert not env._touching_obstacle()
+        second, _ = env.reset(seed=124)
+        assert not np.array_equal(first[:6], second[:6])
+        assert not np.array_equal(first[18:22], second[18:22])
+        assert not np.array_equal(first[28:31], second[28:31])
+        repeated, _ = env.reset(seed=123)
+        np.testing.assert_array_equal(first, repeated)
+
+
+def test_post_contact_is_penalized_and_remembered_until_reset():
+    with PickPlaceEnv(observation_mode="clutter", max_episode_steps=1, reward=RewardConfig(obstacle_penalty=0.65)) as env:
+        env.reset(seed=123)
+        env.data.qpos[6:9] = env.obstacle_top + [0, 0, 0.008]
+        mujoco.mj_forward(env.model, env.data)
+        assert env._touching_obstacle()
+        obs, _, _, truncated, info = env.step(np.array([0, 0, 0, 1]))
+        assert truncated
+        assert info["obstacle_contact_steps"] == 1
+        assert info["episode_reward_components"]["obstacle"] == -0.65
+        assert obs[-1] == 1
+        reset, _ = env.reset(seed=123)
+        assert reset[-1] == 0

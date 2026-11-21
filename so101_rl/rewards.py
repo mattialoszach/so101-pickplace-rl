@@ -12,6 +12,8 @@ class RewardConfig:
     lift_bonus: float = 7.0
     success_reward: float = 100.0
     step_penalty: float = 0.0
+    obstacle_penalty: float = 0.0
+    clean_placement_bonus: float = 0.0
 
     def potential(self, reach: np.ndarray, transport: np.ndarray, lifted: bool) -> float:
         if lifted:

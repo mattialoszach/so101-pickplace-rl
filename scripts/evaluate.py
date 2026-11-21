@@ -32,6 +32,12 @@ def main():
         )
     print(f"{'Stochastic' if args.stochastic else 'Deterministic'} evaluation over {args.episodes} episodes")
     print(f"Placement success {metrics['success_rate']:.1%} | Grasp {metrics['grasp_rate']:.1%} | Lift {metrics['lift_rate']:.1%}")
+    if "clean_success_rate" in metrics:
+        print(
+            f"Contact-free placements {metrics['clean_success_rate']:.1%} | Post contact {metrics['obstacle_contact_rate']:.1%}"
+        )
+        if "mean_steps_to_clean_success" in metrics:
+            print(f"Mean steps to contact-free placement {metrics['mean_steps_to_clean_success']:.1f}")
     print(f"Mean return {metrics['mean_reward']:.2f} | Mean episode length {metrics['mean_episode_length']:.1f}")
     if "mean_steps_to_success" in metrics:
         print(f"Mean steps to success {metrics['mean_steps_to_success']:.1f}")

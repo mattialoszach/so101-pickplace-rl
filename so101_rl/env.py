@@ -9,7 +9,7 @@ from .observations import relative_observation
 from .rewards import RewardConfig
 
 
-OBSERVATION_SHAPES = {"relative": (12,), "legacy": (42,)}
+OBSERVATION_SHAPES = {"relative": (12,), "legacy": (42,), "clutter": (34,)}
 MAX_RANDOMIZATION = 0.06
 
 
@@ -51,7 +51,7 @@ class PickPlaceEnv(gym.Env):
             -np.inf, np.inf, shape=OBSERVATION_SHAPES[observation_mode], dtype=np.float32,
         )
 
-        self.model = make_model()
+        self.model = make_model(obstacle=observation_mode == "clutter")
         self.data = mujoco.MjData(self.model)
         self.model.actuator_forcerange[self.model.actuator("gripper").id] = (-0.75, 0.75)
         self.controller = CartesianController(self.model)
@@ -67,6 +67,10 @@ class PickPlaceEnv(gym.Env):
         self.bowl = self.model.body("bowl").id
         self.bowl_position = self.model.body_pos[self.bowl].copy()
         self.bowl_target_height = self.model.geom_size[self.cube, 2] + 0.008
+        self.obstacle = self.model.geom("transfer_post").id if observation_mode == "clutter" else None
+        if self.obstacle is not None:
+            self.bowl_position[1] += 0.010
+            self.obstacle_mocap = self.model.body_mocapid[self.model.body("transfer_post").id]
 
     @property
     def control_dt(self) -> float:
@@ -76,17 +80,20 @@ class PickPlaceEnv(gym.Env):
         super().reset(seed=seed, options=options)
         mujoco.mj_resetData(self.model, self.data)
         self.model.body_pos[self.bowl] = self.bowl_position
-        if self.randomization:
-            self.data.qpos[6:8], self.model.body_pos[self.bowl, :2] = self._randomized_xy()
         self.data.qpos[:6] = self.home
-        self.data.ctrl[:] = self.home
+        if self.obstacle is not None:
+            self._reset_clutter()
+        elif self.randomization:
+            self.data.qpos[6:8], self.model.body_pos[self.bowl, :2] = self._randomized_xy(self.start_clearance)
+        self.data.ctrl[:] = self.data.qpos[:6]
         mujoco.mj_forward(self.model, self.data)
         self.elapsed_steps = self.grasp_count = self.stable_count = 0
         self.grasped = self.lifted = False
+        self.obstacle_contact_steps = 0
         self.episode_components: dict[str, float] = {}
         return self._observation(), {}
 
-    def _randomized_xy(self) -> np.ndarray:
+    def _randomized_xy(self, minimum_separation: float) -> np.ndarray:
         nominal = np.stack((self.data.qpos[6:8], self.bowl_position[:2]))
         low = self.controller.workspace_low[:2] + self.workspace_margin
         high = self.controller.workspace_high[:2] - self.workspace_margin
@@ -94,8 +101,38 @@ class PickPlaceEnv(gym.Env):
             xy = nominal + self.np_random.uniform(-self.randomization, self.randomization, nominal.shape)
             if np.any(xy < low) or np.any(xy > high):
                 continue
-            if np.linalg.norm(xy[0] - xy[1]) >= self.start_clearance:
+            if np.linalg.norm(xy[0] - xy[1]) >= minimum_separation:
                 return xy
+
+    def _reset_clutter(self) -> None:
+        self.data.qpos[7] -= 0.020
+        pick, bowl = self._randomized_xy(minimum_separation=0.148)
+        self.data.qpos[6:8] = pick
+        self.model.body_pos[self.bowl, :2] = bowl
+        yaw = self.np_random.uniform(-0.5, 0.5)
+        self.data.qpos[9:13] = (np.cos(yaw / 2), 0, 0, np.sin(yaw / 2))
+
+        span = bowl - pick
+        across = np.array([-span[1], span[0]]) / np.linalg.norm(span)
+        post = pick + self.np_random.uniform(0.49, 0.52) * span + self.np_random.uniform(-0.024, 0.024) * across
+        height = self.np_random.uniform(0.049, 0.065)
+        self.data.mocap_pos[self.obstacle_mocap] = (*post, height - self.model.geom_size[self.obstacle, 1])
+
+        # Start on the cube side of the post, with y sampled as an offset from the cube.
+        start = self.np_random.uniform([0.160, -0.048, 0.065], [0.191, -0.018, 0.082])
+        start[1] = max(self.controller.workspace_low[1] + self.workspace_margin, pick[1] + start[1])
+        mujoco.mj_kinematics(self.model, self.data)
+        for _ in range(5):
+            pinch = self.data.site("pinch").xpos
+            # Walk the IK from home in reachable increments before starting physics.
+            self.data.qpos[:5] = self.controller.solve(self.data, pinch + np.clip(start - pinch, -0.02, 0.02))
+            mujoco.mj_kinematics(self.model, self.data)
+
+    @property
+    def obstacle_top(self) -> np.ndarray:
+        top = self.data.mocap_pos[self.obstacle_mocap].copy()
+        top[2] += self.model.geom_size[self.obstacle, 1]
+        return top
 
     def _positions(self):
         pinch = self.data.site("pinch").xpos
@@ -106,8 +143,16 @@ class PickPlaceEnv(gym.Env):
 
     def _observation(self) -> np.ndarray:
         pinch, cube, target = self._positions()
-        if self.observation_mode == "relative":
-            return relative_observation(self.data.qpos[:6], pinch, cube, target)
+        if self.observation_mode != "legacy":
+            relative = relative_observation(self.data.qpos[:6], pinch, cube, target)
+            if self.obstacle is None:
+                return relative
+            quat = self.data.qpos[9:13]
+            return np.concatenate((
+                relative, self.data.qvel[:6], quat if quat[0] >= 0 else -quat, self.data.qvel[6:],
+                self.obstacle_top - pinch,
+                [self.grasp_count / self.grasp_steps, self.lifted, bool(self.obstacle_contact_steps)],
+            ), dtype=np.float32)
         cube_quat = self.data.qpos[9:13]
         return np.concatenate((
             self.data.qpos[:6], self.data.qvel[:6], pinch, cube, cube_quat,
@@ -148,8 +193,18 @@ class PickPlaceEnv(gym.Env):
     def step(self, action):
         before = self._potential()
         self.controller.apply(self.data, np.clip(action, -1, 1))
-        mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
+        obstacle_contact = False
+        if self.obstacle is None:
+            mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
+        else:
+            for _ in range(self.frame_skip):
+                mujoco.mj_step(self.model, self.data)
+                if not obstacle_contact:
+                    obstacle_contact = self._touching_obstacle()
         mujoco.mj_forward(self.model, self.data)
+        if self.obstacle is not None:
+            obstacle_contact |= self._touching_obstacle()
+            self.obstacle_contact_steps += obstacle_contact
         self.elapsed_steps += 1
 
         contacts = self._cube_contacts()
@@ -168,6 +223,10 @@ class PickPlaceEnv(gym.Env):
         components = self.reward.components(
             before, self._potential(), grasp=new_grasp, lift=new_lift, success=success
         )
+        if self.obstacle is not None:
+            components["obstacle"] = -self.reward.obstacle_penalty if obstacle_contact else 0.0
+            clean_placement = success and not self.obstacle_contact_steps
+            components["clean_placement"] = self.reward.clean_placement_bonus if clean_placement else 0.0
         for name, value in components.items():
             self.episode_components[name] = self.episode_components.get(name, 0.0) + value
         info = {
@@ -176,7 +235,13 @@ class PickPlaceEnv(gym.Env):
         }
         if success or truncated:
             info["episode_reward_components"] = self.episode_components.copy()
+            if self.obstacle is not None:
+                info["obstacle_contact_steps"] = self.obstacle_contact_steps
         return self._observation(), sum(components.values()), success, truncated, info
+
+    def _touching_obstacle(self) -> bool:
+        contacts = self.data.contact
+        return bool(np.any((contacts.geom == self.obstacle).any(axis=1) & (contacts.dist <= 0)))
 
     def render(self):
         if self.render_mode is None:

@@ -69,6 +69,9 @@ def main():
                     break
                 if result is not None:
                     outcome = "Placed" if result.success else "Timed out"
+                    if env.obstacle is not None:
+                        contact = "post contact" if result.obstacle_contact_steps else "contact-free"
+                        outcome = f"{outcome} ({contact})"
                     print(f"Seed {seed} | {outcome} after {result.steps} steps", flush=True)
                     if args.next_on_enter:
                         show_status(f"{outcome} in {result.steps} steps  |  Enter for a new start")

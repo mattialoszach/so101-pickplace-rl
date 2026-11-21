@@ -4,10 +4,16 @@ import mujoco
 import numpy as np
 
 
-def make_model() -> mujoco.MjModel:
+def make_model(*, obstacle: bool = False) -> mujoco.MjModel:
     path = Path(__file__).resolve().parent / "assets" / "so101" / "pick_place.xml"
     spec = mujoco.MjSpec.from_file(str(path))
     spec.body("gripper").add_site(name="pinch", pos=(0.004, 0, -0.093), size=(0.002, 0, 0), group=3)
+    if obstacle:
+        post = spec.worldbody.add_body(name="transfer_post", mocap=True)
+        post.add_geom(
+            name="transfer_post", type=mujoco.mjtGeom.mjGEOM_CYLINDER,
+            size=(0.014, 0.06, 0), rgba=(0.90, 0.73, 0.23, 1),
+        )
     return spec.compile()
 
 

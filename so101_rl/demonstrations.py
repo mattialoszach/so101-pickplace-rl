@@ -20,7 +20,7 @@ class PickPlaceTeacher:
 
     _heights = (0.063, 0.014, 0.018, 0.081, 0.081, 0.054, 0.054)
 
-    def __init__(self, env: PickPlaceEnv):
+    def __init__(self, env: PickPlaceEnv, *, avoid_obstacle: bool = True):
         self.env = env
         self.phase = _Phase.APPROACH
         _, cube, bowl = env._positions()
@@ -28,6 +28,12 @@ class PickPlaceTeacher:
         self.bowl = bowl[:2].copy()
         self.carry_target = self.bowl.copy()
         self.close_step = 0
+        self.heights = self._heights
+        self.lift_margin = 0.016
+        if env.obstacle is not None and avoid_obstacle:
+            clearance = max(0.075, env.obstacle_top[2] + 0.024)
+            self.heights = (0.079, *self._heights[1:3], clearance, clearance, *self._heights[5:])
+            self.lift_margin = 0.009
 
     def action(self) -> np.ndarray:
         env = self.env
@@ -35,7 +41,7 @@ class PickPlaceTeacher:
         self._advance(pinch, cube)
 
         xy = self.pick if self.phase <= _Phase.LIFT else self.carry_target
-        target = np.r_[xy, self._heights[self.phase]]
+        target = np.r_[xy, self.heights[self.phase]]
         # A proportional move lets the arm settle before the next phase.
         move = 0.52 * (target - pinch) / env.controller.position_scale
         gripper = 0.98 if self.phase in (_Phase.APPROACH, _Phase.LOWER, _Phase.RELEASE) else -0.98
@@ -47,7 +53,7 @@ class PickPlaceTeacher:
         bowl_error = np.linalg.norm(cube[:2] - self.bowl)
         match self.phase:
             case _Phase.APPROACH:
-                if pick_error < 0.012 and abs(pinch[2] - self._heights[self.phase]) < 0.009:
+                if pick_error < 0.012 and abs(pinch[2] - self.heights[self.phase]) < 0.009:
                     self.phase = _Phase.LOWER
             case _Phase.LOWER:
                 if pick_error < 0.009 and pinch[2] < 0.022:
@@ -61,7 +67,7 @@ class PickPlaceTeacher:
                 ):
                     self.phase = _Phase.LIFT
             case _Phase.LIFT:
-                if env.lifted and cube[2] > 0.065:
+                if env.lifted and cube[2] > self.heights[_Phase.LIFT] - self.lift_margin:
                     self.carry_target = self.bowl + pinch[:2] - cube[:2]
                     self.phase = _Phase.CARRY
             case _Phase.CARRY:
