@@ -19,7 +19,7 @@ def main():
     parser.add_argument("--config", type=Path)
     parser.add_argument("--run-dir", type=Path)
     parser.add_argument("--total-steps", type=positive_int)
-    parser.add_argument("--eval-every", type=positive_int, help="Evaluate every N training steps (default 10000)")
+    parser.add_argument("--eval-every", type=positive_int, help="Override the training steps between evaluations")
     parser.add_argument("--eval-episodes", type=positive_int, help="Number of episodes per periodic evaluation")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--device", default="cpu", help="PyTorch device for training (default cpu)")

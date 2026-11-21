@@ -5,17 +5,13 @@
 
 ## Changelog
 
-See [CHANGELOG.md](./CHANGELOG.md) for a full history of changes.
+See the [upstream changelog](https://github.com/google-deepmind/mujoco_menagerie/blob/3abca2e302625cec9429c49806121ea2855cef81/robotstudio_so101/CHANGELOG.md).
 
 ## Overview
 
-This package contains a robot description (MJCF) of the [The Robot Studio SO101 robot](https://github.com/TheRobotStudio/SO-ARM100/tree/main/Simulation/SO101) developed by [I2
-RT Robotics]. It is derived from the [publicly available
-MJCF](https://github.com/TheRobotStudio/SO-ARM100/blob/608122e9ac330a753735f2e18aee73338e9ac407/Simulation/SO101/so101_new_calib.xml#L1).
+This package contains an MJCF model of the Robot Studio SO101 developed by I2RT Robotics. [Robot description](https://github.com/TheRobotStudio/SO-ARM100/tree/main/Simulation/SO101) · [Original MJCF](https://github.com/TheRobotStudio/SO-ARM100/blob/608122e9ac330a753735f2e18aee73338e9ac407/Simulation/SO101/so101_new_calib.xml#L1)
 
-<p float="left">
-  <img src="so101.png" width="400">
-</p>
+[Model image](https://github.com/google-deepmind/mujoco_menagerie/blob/3abca2e302625cec9429c49806121ea2855cef81/robotstudio_so101/so101.png)
 
 ## MJCF derivation steps
 
