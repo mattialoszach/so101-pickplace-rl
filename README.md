@@ -1,6 +1,62 @@
 # SO-101 Pick-and-Place
 
-This project trains an SO-101 arm in MuJoCo to pick up a cube and place it in a bowl. The main experiment uses a scripted controller to teach the motion, then fine-tunes the learned policy with Soft Actor-Critic (SAC). The best learned checkpoint placed the cube in 990 of 1,000 deterministic evaluations with randomized starting positions.
+This project trains an SO-101 arm in MuJoCo to pick up a cube and place it in a bowl. A scripted controller supplies demonstrations for behavioral cloning (BC), then either Soft Actor-Critic (SAC) or Proximal Policy Optimization (PPO) fine-tunes the policy. The original open-workspace experiment reached 990 placements in 1,000 deterministic evaluations.
+
+## Obstacle benchmark
+
+The clutter scene draws new cube and bowl positions within ±60 mm on each horizontal axis, with at least 148 mm between their centers. It also varies the cube's yaw by up to 29°, the arm's starting pose, and the height and lateral position of a 28 mm wide post between the cube and bowl. The post stands 49–65 mm above the table.
+
+The benchmark runs both the original script and a post-aware version that adjusts lift height using the known post height. The post-aware script teaches both policies. The 34-value policy observation adds robot and cube velocities, cube orientation, the post's position relative to the pinch point, and grasp, lift, and contact state. This policy uses simulator state.
+
+The reward adds a bonus for contact-free placement and charges for time and post contact. A placement is contact-free when the cube settles in the bowl and neither the arm nor the cube has touched the post during the episode. Validation selects checkpoints by contact-free placement rate, then overall placement rate and mean steps to contact-free placement. Each run saves `policy_0.zip` before online RL.
+
+### Training stages
+
+1. The post-aware script attempted 420 episodes. Its 324 completed placements supplied 16,213 observation-action pairs for 9,000 BC updates.
+2. In 200 correction episodes, the learner executed an action with 40% probability at each step and the script supplied the label. The reference PPO run retained 8,917 additional labels from 171 placements and trained for 4,000 more updates on the combined dataset.
+3. PPO updated its policy from fresh 2,048-step rollouts using the environment reward. SAC instead seeded its replay buffer with 24,519 transitions from its completed demonstration and correction episodes and kept an imitation penalty active during online updates.
+
+The PPO reference run used 42,630 simulator steps to collect its demonstrations and corrections, including timed-out episodes. The 393,216 online steps at the selected checkpoint start after that collection. The 13,000 BC updates reused the recorded samples.
+
+### Held-out results
+
+All controllers ran deterministically on the same 1,000 resets, seeds 150000–150999. Checkpoints were selected on the separate validation seeds 42000–42199.
+
+| Controller | Placements | Contact-free placements | Episodes with post contact |
+| --- | ---: | ---: | ---: |
+| Original script | 757 | 354 | 629 |
+| Post-aware script | 750 | 372 | 582 |
+| PPO run, after BC | 764 | 450 | 482 |
+| **BC + PPO, 393,216 online steps** | **962** | **787** | **199** |
+| SAC run, after BC | 729 | 402 | 502 |
+| BC + SAC, 90,000 online steps | 795 | 421 | 518 |
+
+On matched resets, the lead PPO checkpoint placed contact-free on 349 seeds where its BC checkpoint did not, and the reverse occurred on 12 seeds. On the 438 resets where both placed contact-free, PPO finished 2.37 control steps sooner on average.
+
+The second PPO training seed (173) reached 943 placements and 668 contact-free placements on the same resets, up from 798 and 384 after BC. The original open-workspace SAC checkpoint still recorded 990 placements on its original 1,000-reset evaluation.
+
+### Reproduce the runs
+
+```bash
+uv run python scripts/train.py --algorithm ppo \
+  --config configs/ppo_clutter.yaml --run-dir runs/ppo_clutter_clean
+uv run python scripts/train.py --algorithm sac \
+  --config configs/sac_clutter.yaml --run-dir runs/sac_clutter_clean
+uv run python scripts/train.py --algorithm ppo --seed 173 \
+  --config configs/ppo_clutter.yaml --run-dir runs/ppo_clutter_seed173
+uv run python scripts/benchmark.py --run-dir runs/ppo_clutter_clean \
+  --compare-run-dir runs/sac_clutter_clean --episodes 1000 --seed 150000 \
+  --output runs/clutter_benchmark/holdout.csv \
+  --episode-output runs/clutter_benchmark/holdout_episodes.csv
+```
+
+On macOS, replay seed 150058 to see the first held-out reset where PPO placed the cube contact-free and both scripts and PPO's BC checkpoint timed out.
+
+```bash
+uv run mjpython scripts/visualize.py \
+  --checkpoint runs/ppo_clutter_clean/checkpoints/best_policy.zip \
+  --seed 150058 --speed 0.5 --next-on-enter
+```
 
 ## Run the experiment
 
