@@ -1,0 +1,33 @@
+total_steps: 15000
+eval_every: 2500
+eval_episodes: 100
+seed: 42
+eval_seed: 40000
+torch_threads: 1
+env:
+  max_episode_steps: 200
+  randomization: 0.015
+  observation_mode: relative
+model:
+  gamma: 0.99
+  learning_rate: 0.00003
+  buffer_size: 200000
+  batch_size: 256
+  ent_coef: 0.005
+  policy_kwargs:
+    net_arch: [128, 128]
+reward:
+  reach_weight: 12
+  transport_weight: 12
+  grasp_bonus: 3
+  lift_bonus: 7
+  success_reward: 100
+  step_penalty: 0
+demonstrations:
+  episodes: 200
+  updates: 3600
+  correction_episodes: 100
+  correction_updates: 2000
+  seed: 5000
+  correction_seed: 7100
+  actor_regularization: 1000.0

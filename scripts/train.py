@@ -1,5 +1,5 @@
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -8,6 +8,7 @@ import torch
 import yaml
 
 from so101_rl.checkpoints import ALGORITHMS, make_env, positive_int
+from so101_rl.imitation import DemonstrationConfig, RelativeFeatures, regularize_actor, warm_start
 from so101_rl.training import PeriodicEvaluation
 from so101_rl.video import ffmpeg_executable
 
@@ -40,7 +41,20 @@ def main():
     total_steps = positive_int(config["total_steps"])
     eval_every = positive_int(config["eval_every"])
     eval_episodes = positive_int(config["eval_episodes"])
-    model_kwargs = config["model"]
+    model_kwargs = dict(config["model"])
+    demo_settings = None
+    if "demonstrations" in config:
+        if args.algorithm != "sac" or config.get("env", {}).get("observation_mode", "relative") != "relative":
+            parser.error("Demonstrations require SAC with relative observations")
+        if model_kwargs.get("use_sde"):
+            parser.error("Demonstrations require the default Gaussian SAC actor")
+        try:
+            demo_settings = DemonstrationConfig(**config["demonstrations"])
+        except (TypeError, ValueError) as error:
+            parser.error(str(error))
+        policy_kwargs = dict(model_kwargs.get("policy_kwargs", {}))
+        policy_kwargs["features_extractor_class"] = RelativeFeatures
+        model_kwargs.update(learning_starts=0, policy_kwargs=policy_kwargs)
     # PPO finishes its last rollout before updating the policy and ending training.
     final_step = total_steps
     if args.algorithm == "ppo":
@@ -69,6 +83,13 @@ def main():
             tensorboard_log=str(run_dir / "tensorboard"),
             **model_kwargs,
         )
+        actor_regularization = nullcontext()
+        if demo_settings is not None:
+            with closing(make_env(config)) as demo_env:
+                dataset = warm_start(model, demo_env, demo_settings, config["seed"])
+            print(f"Replay buffer | {model.replay_buffer.size():,} transitions from successful episodes", flush=True)
+            actor_regularization = regularize_actor(model, dataset, demo_settings.actor_regularization, config["seed"])
+
         callback = PeriodicEvaluation(
             eval_env,
             run_dir,
@@ -77,8 +98,10 @@ def main():
             seed=config["eval_seed"],
             final_step=final_step,
             record_video=args.record_video,
+            evaluate_initial=demo_settings is not None,
         )
-        model.learn(total_timesteps=total_steps, callback=callback)
+        with actor_regularization:
+            model.learn(total_timesteps=total_steps, callback=callback)
 
 
 if __name__ == "__main__":

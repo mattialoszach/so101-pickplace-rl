@@ -1,4 +1,5 @@
 from pathlib import Path
+from shutil import copyfile
 
 from stable_baselines3.common.callbacks import BaseCallback
 
@@ -17,6 +18,7 @@ class PeriodicEvaluation(BaseCallback):
         seed: int,
         final_step: int,
         record_video: bool,
+        evaluate_initial: bool = False,
     ):
         super().__init__()
         self.env = env
@@ -26,6 +28,12 @@ class PeriodicEvaluation(BaseCallback):
         self.seed = seed
         self.final_step = final_step
         self.record_video = record_video
+        self.evaluate_initial = evaluate_initial
+        self.best_success_rate = -1.0
+
+    def _on_training_start(self) -> None:
+        if self.evaluate_initial:
+            self._evaluate()
 
     def _on_step(self) -> bool:
         for info in self.locals["infos"]:
@@ -49,6 +57,13 @@ class PeriodicEvaluation(BaseCallback):
         video = self.run_dir / "videos" / f"evaluation_{step}.mp4" if self.record_video else None
         metrics = evaluate(self.model, self.env, episodes=self.episodes, seed=self.seed, video_path=video)
         print(f"Step {step:,} | evaluation success {metrics['success_rate']:.1%} | {checkpoint}", flush=True)
+        if metrics["success_rate"] > self.best_success_rate:
+            self.best_success_rate = metrics["success_rate"]
+            best = checkpoint.with_name("best_policy.zip")
+            temporary = best.with_suffix(".tmp")
+            copyfile(checkpoint, temporary)
+            temporary.replace(best)
+            print(f"Best evaluation checkpoint at step {step:,} | {best}", flush=True)
         for key, value in metrics.items():
             self.logger.record(f"eval/{key}", value)
         self.logger.dump(step)

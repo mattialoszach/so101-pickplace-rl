@@ -28,6 +28,25 @@ uv run tensorboard --logdir runs/sac_trial/tensorboard
 
 TensorBoard shows episode returns, evaluation success, episode length, steps to success, reward components, and algorithm losses. Reward totals are raw environment returns.
 
+## Train with demonstrations
+
+The demonstration-assisted SAC configuration learns from full pick-and-place trajectories before optimizing rewards. Its scripted teacher uses simulator feedback to decide when the gripper is ready to lift, carry, and release. A second batch of episodes lets the learned actor take some steps while the teacher labels the states it reaches. This gives the actor examples of the corrections it needs during its own rollouts. [Dataset aggregation paper](https://proceedings.mlr.press/v15/ross11a.html)
+
+```bash
+uv run python scripts/train.py \
+  --config configs/sac_demonstrations.yaml --run-dir runs/sac_demonstrations
+```
+
+Successful demonstration and correction episodes seed SAC's replay buffer. During the online updates, a supervised loss on the teacher labels keeps the actor close to the demonstrated motions as the critic learns. The simulation, placement reward, and relative observation interface are shared with the baseline. Observation scaling is part of the saved policy. Evaluation runs the actor on its own from the normal reset, with independent XY offsets of up to 15 mm for the cube and bowl.
+
+Step zero in TensorBoard represents the actor after imitation and before online SAC. The training script saves every evaluated checkpoint and also saves the highest validation placement rate as `checkpoints/best_policy.zip`. If placement rates tie, the earlier checkpoint is kept. Evaluate the selected policy on a fresh range of reset seeds to measure deterministic placement performance.
+
+```bash
+uv run python scripts/evaluate.py \
+  --checkpoint runs/sac_demonstrations/checkpoints/best_policy.zip \
+  --randomization 0.015 --episodes 1000 --seed 81000
+```
+
 ## Record and compare policies
 
 Enable MP4 recording when you want a visual record of the run. Rendering and encoding add time to evaluation, so recording defaults to off.

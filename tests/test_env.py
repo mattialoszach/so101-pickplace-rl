@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from so101_rl.demonstrations import PickPlaceTeacher
 from so101_rl.env import PickPlaceEnv
 
 
@@ -44,6 +45,21 @@ def test_scripted_pick_and_place(seed, randomization):
     env.reset(seed=seed)
     assert not env.grasped and not env.lifted and not env.episode_components
     env.close()
+
+
+@pytest.mark.parametrize("seed", [5000, 7100])
+def test_teacher_completes_randomized_pick_and_place(seed):
+    with PickPlaceEnv(randomization=0.015) as env:
+        env.reset(seed=seed)
+        teacher = PickPlaceTeacher(env)
+        for _ in range(env.max_episode_steps):
+            action = teacher.action()
+            assert env.action_space.contains(action)
+            _, _, terminated, truncated, info = env.step(action)
+            if terminated or truncated:
+                break
+        assert terminated
+        assert info["is_success"] and info["lifted"] and info["grasped"]
 
 
 def test_time_limit_does_not_count_as_success():

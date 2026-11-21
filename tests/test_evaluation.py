@@ -77,3 +77,24 @@ def test_evaluation_uses_training_steps_and_runs_final_boundary_once(monkeypatch
     callback.on_training_end()
     assert evaluated == [10000, 20000]
     env.close()
+
+
+def test_initial_checkpoint_survives_later_regression(monkeypatch, tmp_path):
+    scores = iter([1.0, 1.0, 0.0])
+    monkeypatch.setattr("so101_rl.training.evaluate", lambda *args, **kwargs: {"success_rate": next(scores)})
+    checkpoints = tmp_path / "checkpoints"
+    checkpoints.mkdir()
+    with PickPlaceEnv() as env:
+        callback = PeriodicEvaluation(
+            env, tmp_path, every=1, episodes=1, seed=42, final_step=2, record_video=False, evaluate_initial=True
+        )
+        model = SimpleNamespace(num_timesteps=0, logger=SimpleNamespace(record=lambda *args: None, dump=lambda _: None))
+        model.save = lambda path: path.write_text(str(model.num_timesteps))
+        callback.model = model
+        callback._on_training_start()
+        model.num_timesteps = 1
+        callback._evaluate()
+        model.num_timesteps = 2
+        callback._on_training_end()
+    assert (checkpoints / "policy_2.zip").read_text() == "2"
+    assert (checkpoints / "best_policy.zip").read_text() == "0"
