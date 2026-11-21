@@ -76,6 +76,24 @@ The shaped reward adds `gamma * potential(next_state) - potential(state)`, where
 
 The robot meshes and dynamics come from The Robot Studio SO101 model in MuJoCo Menagerie, distributed under Apache 2.0. [Pinned model source](https://github.com/google-deepmind/mujoco_menagerie/tree/3abca2e302625cec9429c49806121ea2855cef81/robotstudio_so101) · [License](so101_rl/assets/so101/LICENSE)
 
+## Connect calibrated measurements
+
+`HardwarePolicyAdapter` uses the same observation packing, pinch-point kinematics, and Cartesian controller as the simulator. Supply fresh encoder angles in model order and radians, plus the tracked cube **center** in camera-frame metres. Calibrate the camera-to-base rigid transform and the bowl target in the robot base frame. The bowl target is the intended resting position of the cube center above the bowl floor. The robot base frame and joint zeros, signs, and order must match the simulation model.
+
+```python
+from so101_rl.hardware import HardwarePolicyAdapter
+
+# Supply these values from your calibration and sensor drivers.
+adapter = HardwarePolicyAdapter(camera_to_base=camera_to_base, bowl_target=bowl_target)
+observation = adapter.observation(joint_angles, cube_in_camera)
+action, _ = policy.predict(observation, deterministic=True)
+targets = adapter.joint_targets(joint_angles, action)
+```
+
+Use a policy trained with the 12-value observation. The calling application supplies camera tracking and encoder reads, converts the returned joint targets to servo units, and schedules the control loop. Run policy inference on fresh, time-aligned measurements and skip command generation when tracking is lost.
+
+## Tests
+
 ```bash
 uv run pytest
 ```

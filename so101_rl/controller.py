@@ -1,5 +1,14 @@
+from pathlib import Path
+
 import mujoco
 import numpy as np
+
+
+def make_model() -> mujoco.MjModel:
+    path = Path(__file__).resolve().parent / "assets" / "so101" / "pick_place.xml"
+    spec = mujoco.MjSpec.from_file(str(path))
+    spec.body("gripper").add_site(name="pinch", pos=(0.004, 0, -0.093), size=(0.002, 0, 0), group=3)
+    return spec.compile()
 
 
 class CartesianController:

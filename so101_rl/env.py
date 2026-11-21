@@ -1,11 +1,10 @@
 from itertools import product
-from pathlib import Path
 
 import gymnasium as gym
 import mujoco
 import numpy as np
 
-from .controller import CartesianController
+from .controller import CartesianController, make_model
 from .observations import relative_observation
 from .rewards import RewardConfig
 
@@ -46,10 +45,7 @@ class PickPlaceEnv(gym.Env):
             -np.inf, np.inf, shape=OBSERVATION_SHAPES[observation_mode], dtype=np.float32,
         )
 
-        path = Path(__file__).resolve().parent / "assets" / "so101" / "pick_place.xml"
-        spec = mujoco.MjSpec.from_file(str(path))
-        spec.body("gripper").add_site(name="pinch", pos=(0.004, 0, -0.093), size=(0.002, 0, 0), group=3)
-        self.model = spec.compile()
+        self.model = make_model()
         self.data = mujoco.MjData(self.model)
         self.model.actuator_forcerange[self.model.actuator("gripper").id] = (-0.75, 0.75)
         self.controller = CartesianController(self.model)
