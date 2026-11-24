@@ -60,7 +60,15 @@ There is no separate trajectory planner: the scripts follow waypoints step by st
 
 ## Run it locally
 
-Use Python 3.11 or newer and [uv](https://docs.astral.sh/uv/). From the repository root, train the seed-42 policy and evaluate it on the held-out seeds:
+Use Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
+
+### Download the trained policy
+
+The [seed-42 `kp=100` release on Hugging Face](https://huggingface.co/0xMattia/so101-bc-ppo/tree/kp100) includes the exact checkpoint used for the benchmark. Download [`config.yaml`](https://huggingface.co/0xMattia/so101-bc-ppo/resolve/kp100/config.yaml) to `runs/clutter_kp100/seed42/` and [`best_policy.zip`](https://huggingface.co/0xMattia/so101-bc-ppo/resolve/kp100/checkpoints/best_policy.zip) to its `checkpoints/` subdirectory. Keep both files together in that layout so evaluation and replay use the correct gains. Then run `uv sync --locked` and use the viewer command below; no training is required.
+
+### Train and evaluate
+
+To reproduce training instead, start with an empty run directory and run these commands from the repository root:
 
 ```bash
 uv sync --locked
