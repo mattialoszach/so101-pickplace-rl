@@ -7,6 +7,37 @@ from so101_rl.env import PickPlaceEnv
 from so101_rl.rewards import RewardConfig
 
 
+@pytest.mark.parametrize("arm_kp", [None, 100, 200, 400])
+def test_arm_gain_changes_only_arm_position_feedback(arm_kp):
+    with PickPlaceEnv(arm_kp=arm_kp) as env:
+        position_gains = [arm_kp if arm_kp is not None else 998.22] * 5 + [998.22]
+        np.testing.assert_allclose(env.model.actuator_gainprm[:, 0], position_gains)
+        np.testing.assert_allclose(-env.model.actuator_biasprm[:, 1], position_gains)
+        np.testing.assert_allclose(env.model.actuator_biasprm[:, 2], [-2.731] * 6)
+        np.testing.assert_allclose(env.model.actuator_forcerange[:, 1], [2.94] * 5 + [0.75])
+
+
+@pytest.mark.parametrize("arm_kv", [0, 2, 3.5])
+def test_arm_velocity_gain_leaves_position_gain_and_gripper_unchanged(arm_kv):
+    with PickPlaceEnv(arm_kp=100, arm_kv=arm_kv) as env:
+        np.testing.assert_allclose(env.model.actuator_gainprm[:, 0], [100] * 5 + [998.22])
+        np.testing.assert_allclose(env.model.actuator_biasprm[:, 1], [-100] * 5 + [-998.22])
+        np.testing.assert_allclose(env.model.actuator_biasprm[:, 2], [-arm_kv] * 5 + [-2.731])
+        np.testing.assert_allclose(env.model.actuator_forcerange[:, 1], [2.94] * 5 + [0.75])
+
+
+@pytest.mark.parametrize("arm_kv", [-1, np.inf, np.nan])
+def test_arm_velocity_gain_must_be_finite_and_nonnegative(arm_kv):
+    with pytest.raises(ValueError, match="arm_kv"):
+        PickPlaceEnv(arm_kv=arm_kv)
+
+
+@pytest.mark.parametrize("arm_kp", [0, -100, np.inf, np.nan])
+def test_arm_gain_must_be_finite_and_positive(arm_kp):
+    with pytest.raises(ValueError, match="arm_kp"):
+        PickPlaceEnv(arm_kp=arm_kp)
+
+
 @pytest.mark.parametrize(("seed", "randomization"), [(0, 0.0), (1, 0.01)])
 def test_scripted_pick_and_place(seed, randomization):
     env = PickPlaceEnv(randomization=randomization)

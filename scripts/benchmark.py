@@ -27,6 +27,8 @@ def main():
     )
     parser.add_argument("--episodes", type=positive_int, default=300)
     parser.add_argument("--seed", type=int, default=98000)
+    parser.add_argument("--arm-kp", type=float, help="Use this arm position gain for every controller in the benchmark")
+    parser.add_argument("--arm-kv", type=float, help="Use this arm velocity gain for every controller in the benchmark")
     parser.add_argument(
         "--randomization", type=randomization_range, nargs="+",
         help="XY offset ranges in metres (defaults to the run range for clutter, or the workspace sweep)",
@@ -51,11 +53,16 @@ def main():
         selected_name = f"Imitation + {algorithm}" if trained.num_timesteps else "Selected (imitation)"
         policies.extend(((prefix + "Imitation", imitation), (prefix + selected_name, trained)))
 
+    for key in ("arm_kp", "arm_kv"):
+        override = getattr(args, key)
+        if override is not None:
+            config["env"][key] = override
     clutter = config["env"]["observation_mode"] == "clutter"
     default_ranges = [config["env"].get("randomization", 0.0)] if clutter else [0.015, 0.030, 0.045, 0.060]
     columns = ["randomization_mm", "controller", "first_seed", "episodes", "grasps", "lifts", "placements"]
     if clutter:
         columns.extend(["contact_free_placements", "post_contacts", "mean_steps_to_contact_free_placement"])
+    columns.extend(["arm_kp", "arm_kv", "online_steps"])
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with ExitStack() as files:
         detail_writer = None
@@ -69,6 +76,9 @@ def main():
         for randomization in sorted(set(args.randomization or default_ranges)):
             spread = round(randomization * 1000, 6)
             with make_env(config, randomization=randomization) as env:
+                arm_kp = env.model.actuator_gainprm[0, 0]
+                arm_kv = -env.model.actuator_biasprm[0, 2]
+                print(f"Shared evaluation dynamics | arm kp={arm_kp:g} | arm kv={arm_kv:g}", flush=True)
                 scripted = [("Scripted", ScriptedPolicy(env))]
                 if clutter:
                     scripted = [
@@ -98,6 +108,7 @@ def main():
                         summary += f" | contact-free {clean} | post contacts {contacts}"
                         if speed is not None:
                             summary += f" | {speed:.1f} steps to contact-free placement"
+                    row.extend((arm_kp, arm_kv, getattr(policy, "num_timesteps", None)))
                     writer.writerow(row)
                     output.flush()
                     print(

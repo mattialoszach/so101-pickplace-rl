@@ -33,6 +33,19 @@ def test_checkpoint_restores_observation_mode_without_run_config(tmp_path, mode)
         assert restored.action_space.contains(action)
 
 
+def test_checkpoint_run_config_restores_arm_gains(tmp_path):
+    checkpoint = tmp_path / "checkpoints" / "policy.zip"
+    checkpoint.parent.mkdir()
+    (tmp_path / "config.yaml").write_text("env: {arm_kp: 100, arm_kv: 2}\n")
+    with PickPlaceEnv() as env:
+        SAC("MlpPolicy", env, device="cpu", policy_kwargs={"net_arch": [8]}).save(checkpoint)
+
+    _, config = load_checkpoint(checkpoint, algorithm="sac")
+    with make_env(config) as env:
+        np.testing.assert_allclose(env.model.actuator_gainprm[:5, 0], 100)
+        np.testing.assert_allclose(env.model.actuator_biasprm[:5, 2], -2)
+
+
 def test_evaluation_records_only_one_episode(monkeypatch, tmp_path):
     frames = []
     video_path = tmp_path / "evaluation_10000.mp4"

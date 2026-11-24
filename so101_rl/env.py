@@ -31,6 +31,8 @@ class PickPlaceEnv(gym.Env):
         max_episode_steps: int = 200,
         randomization: float = 0.0,
         observation_mode: str = "relative",
+        arm_kp: float | None = None,
+        arm_kv: float | None = None,
         reward: RewardConfig | None = None,
     ):
         if render_mode not in (None, "rgb_array"):
@@ -41,6 +43,10 @@ class PickPlaceEnv(gym.Env):
             raise ValueError(f"Randomization must be between 0 and {MAX_RANDOMIZATION:g} m")
         if observation_mode not in OBSERVATION_SHAPES:
             raise ValueError(f"Unknown observation mode {observation_mode!r}")
+        if arm_kp is not None and (not np.isfinite(arm_kp) or arm_kp <= 0):
+            raise ValueError("arm_kp must be finite and positive")
+        if arm_kv is not None and (not np.isfinite(arm_kv) or arm_kv < 0):
+            raise ValueError("arm_kv must be finite and nonnegative")
         self.render_mode = render_mode
         self.max_episode_steps = max_episode_steps
         self.randomization = randomization
@@ -52,8 +58,14 @@ class PickPlaceEnv(gym.Env):
         )
 
         self.model = make_model(obstacle=observation_mode == "clutter")
+        gripper = self.model.actuator("gripper").id
+        if arm_kp is not None:
+            self.model.actuator_gainprm[:gripper, 0] = arm_kp
+            self.model.actuator_biasprm[:gripper, 1] = -arm_kp
+        if arm_kv is not None:
+            self.model.actuator_biasprm[:gripper, 2] = -arm_kv
+        self.model.actuator_forcerange[gripper] = (-0.75, 0.75)
         self.data = mujoco.MjData(self.model)
-        self.model.actuator_forcerange[self.model.actuator("gripper").id] = (-0.75, 0.75)
         self.controller = CartesianController(self.model)
         self.renderer = None
         self.scene_options = None

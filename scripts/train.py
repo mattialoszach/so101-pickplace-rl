@@ -19,6 +19,8 @@ def main():
     parser.add_argument("--algorithm", choices=ALGORITHMS, default="sac")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--run-dir", type=Path)
+    parser.add_argument("--arm-kp", type=float, help="Override the simulated arm position gain without changing the gripper")
+    parser.add_argument("--arm-kv", type=float, help="Override the simulated arm velocity gain without changing the gripper")
     parser.add_argument("--total-steps", type=positive_int)
     parser.add_argument("--eval-every", type=positive_int, help="Override the training steps between evaluations")
     parser.add_argument("--eval-episodes", type=positive_int, help="Number of episodes per periodic evaluation")
@@ -38,6 +40,10 @@ def main():
         override = getattr(args, key)
         if override is not None:
             config[key] = override
+    for key in ("arm_kp", "arm_kv"):
+        override = getattr(args, key)
+        if override is not None:
+            config.setdefault("env", {})[key] = override
     config.update(algorithm=args.algorithm, device=args.device, record_video=args.record_video)
     total_steps = positive_int(config["total_steps"])
     eval_every = positive_int(config["eval_every"])
