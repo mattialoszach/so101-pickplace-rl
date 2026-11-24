@@ -35,7 +35,32 @@ Earlier, SAC from scratch managed some grasps and lifts and made zero placements
 2. **DAgger-style corrections.** For one more batch of 200 episodes, each step had a 40% chance of using the learner's action. The script labeled every state the mixed policy reached. I added labels from successful episodes to the demonstration data and trained on the combined set. The BC checkpoints in the table come from the end of this stage.
 3. **RL fine-tuning.** PPO learned from fresh rollouts using a reward for placing the cube, with a bonus for contact-free placements and penalties for time and post contact. SAC used the same reward, started with replay data from successful demonstrations and corrections, and kept an imitation loss during fine-tuning. I chose checkpoints on 200 separate validation seeds, prioritizing contact-free placement rate.
 
-The obstacle policy takes 34 values from MuJoCo, including relative positions, velocities, cube orientation, and contact state. It outputs a Cartesian displacement and a gripper command. The results here are simulation-only. The [hardware adapter](so101_rl/hardware.py) supports the earlier 12-value observation.
+## Action and observation spaces
+
+**Action space.** The policy outputs four continuous `float32` values in `[-1, 1]`: `[dx, dy, dz, gripper]`. The first three request a world-frame displacement of the gripper's pinch point, up to 18 mm per axis per step before workspace clipping. The fourth sets a gripper angle, interpolating from closed (`-1`, −0.12 rad) to open (`+1`, 0.65 rad). The policy does not command torques or wrist orientation.
+
+**Observation space.** The [environment](so101_rl/env.py) returns a flat `float32` vector of simulator state, not camera images. The Gymnasium `Box` declares no finite bounds. The obstacle policy uses `clutter` (34 values); the default `relative` mode uses just the first 12:
+
+| Indices (zero-based) | Values |
+| --- | --- |
+| 0–5 | Six joint angles in radians, including the gripper |
+| 6–8 | Cube center minus pinch point (world-frame XYZ, metres) |
+| 9–11 | Bowl target minus cube center (world-frame XYZ, metres) |
+| 12–17 | Six joint angular velocities (rad/s) |
+| 18–21 | Cube orientation quaternion `(w, x, y, z)`, with nonnegative `w` |
+| 22–27 | Cube linear velocity (m/s), then angular velocity (rad/s) |
+| 28–30 | Post top center minus pinch point (world-frame XYZ, metres) |
+| 31–33 | Normalized consecutive steps with both jaws touching the cube, whether the cube has been lifted, and whether the post has been touched at any point in the episode |
+
+### Control stack
+
+1. **Choose an action.** The original and post-aware [scripts](so101_rl/demonstrations.py) use phases such as approach, grasp, lift, carry, and release, with proportional moves toward waypoints. The post-aware variant raises the carry height based on the post's height. Policies trained with BC and RL output the same four commands.
+2. **Compute joint targets (IK).** The [Cartesian controller](so101_rl/controller.py) clips the requested pinch position to the workspace, then uses damped least-squares inverse kinematics to calculate five arm joint targets while aiming the gripper down. The gripper angle is set separately.
+3. **Track joint targets (PD).** MuJoCo's six [position actuators](so101_rl/assets/so101/so101.xml) use proportional position feedback and velocity damping. The script or policy and IK update the targets at 25 Hz; the actuators track each set of targets over eight 5 ms physics steps (200 Hz).
+
+There is no separate trajectory planner: the scripts follow waypoints step by step, and the learned policies choose only the next action. Neither computes a time-parameterized path or checks candidate paths for collisions.
+
+IK and PD have been used together since the first simulation. What changed between experiments was how the action was chosen, not how it was converted into joint motion.
 
 ## Run it locally
 
